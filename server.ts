@@ -4,14 +4,15 @@ import { createServer as createViteServer } from 'vite';
 import { db, generateToken } from './server/db.js';
 import { streamMonitor } from './server/monitoring.js';
 import { playlistService } from './server/playlist.js';
+import { fetchAndParseM3U, parseM3UPlaylist, fetchXtreamChannels } from './server/iptv_import.js';
 
 async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  // Middlewares
-  app.use(express.json());
-  app.use(express.urlencoded({ extended: true }));
+  // Middlewares with high payload capacity for large M3U playlist imports
+  app.use(express.json({ limit: '50mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
   // CORS for IPTV players & Web players
   app.use((req, res, next) => {
@@ -568,6 +569,151 @@ async function startServer() {
   app.post('/api/channels/check-all', async (req, res) => {
     const results = await streamMonitor.checkAllStreams();
     return res.json(results);
+  });
+
+  // -------------------------------------------------------------
+  // 3.5. EXTERNAL IPTV SERVER IMPORT API (M3U & XTREAM CODES)
+  // -------------------------------------------------------------
+
+  // Preview / Fetch channels from M3U URL or raw text
+  app.post('/api/import/preview-m3u', async (req, res) => {
+    try {
+      const { url, m3u_text } = req.body;
+      if (m3u_text && typeof m3u_text === 'string' && m3u_text.trim().length > 0) {
+        const result = parseM3UPlaylist(m3u_text);
+        return res.json(result);
+      }
+      if (!url || typeof url !== 'string') {
+        return res.status(400).json({ error: 'يرجى إدخال رابط M3U صحيح أو لصق نص القائمة' });
+      }
+      const result = await fetchAndParseM3U(url.trim());
+      return res.json(result);
+    } catch (err: any) {
+      console.error('Error previewing M3U:', err);
+      return res.status(400).json({ error: err.message || 'فشل تحميل وتحليل رابط M3U' });
+    }
+  });
+
+  // Preview / Fetch channels from Xtream Codes Server
+  app.post('/api/import/preview-xtream', async (req, res) => {
+    try {
+      const { host, username, password } = req.body;
+      if (!host || !username || !password) {
+        return res.status(400).json({ error: 'يرجى إدخال جميع بيانات سيرفر إكستريم (رابط السيرفر، اسم المستخدم، وكلمة المرور)' });
+      }
+      const result = await fetchXtreamChannels(host, username, password);
+      return res.json(result);
+    } catch (err: any) {
+      console.error('Error previewing Xtream:', err);
+      return res.status(400).json({ error: err.message || 'فشل الاتصال بسيرفر إكستريم كودز' });
+    }
+  });
+
+  // Batch import selected channels into database
+  app.post('/api/import/batch-add', async (req, res) => {
+    try {
+      const {
+        channels,
+        auto_create_categories = true,
+        default_category_id,
+        default_resolution,
+        default_country,
+        default_language,
+        is_active = true
+      } = req.body;
+
+      if (!Array.isArray(channels) || channels.length === 0) {
+        return res.status(400).json({ error: 'لم يتم تحديد أي قنوات للاستيراد' });
+      }
+
+      const existingCategories = db.getCategories();
+      const categoryNameToIdMap = new Map<string, string>();
+      existingCategories.forEach(c => {
+        if (c.name_ar) categoryNameToIdMap.set(c.name_ar.toLowerCase().trim(), c.id);
+        if (c.name_en) categoryNameToIdMap.set(c.name_en.toLowerCase().trim(), c.id);
+      });
+
+      const categoryColors = ['#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#F59E0B', '#06B6D4', '#EF4444', '#6366F1', '#14B8A6'];
+      let newCategoriesCreated = 0;
+
+      // Helper to resolve or auto-create category
+      const resolveCategoryId = (catName: string, targetId?: string): string => {
+        if (targetId && existingCategories.some(c => c.id === targetId)) {
+          return targetId;
+        }
+        if (default_category_id && existingCategories.some(c => c.id === default_category_id)) {
+          return default_category_id;
+        }
+
+        const cleanName = (catName || 'قنوات عامة').trim();
+        const lower = cleanName.toLowerCase();
+        if (categoryNameToIdMap.has(lower)) {
+          return categoryNameToIdMap.get(lower)!;
+        }
+
+        if (auto_create_categories) {
+          const randomColor = categoryColors[Math.floor(Math.random() * categoryColors.length)];
+          const createdCat = db.addCategory({
+            name_ar: cleanName,
+            name_en: cleanName,
+            icon: 'Tv',
+            color: randomColor,
+            order: db.getCategories().length + 1,
+            is_active: true
+          });
+          categoryNameToIdMap.set(lower, createdCat.id);
+          newCategoriesCreated++;
+          return createdCat.id;
+        }
+
+        const fallback = db.getCategories()[0];
+        return fallback ? fallback.id : 'cat_general';
+      };
+
+      let importedCount = 0;
+      const currentOrderBase = db.getChannels().length;
+
+      for (let i = 0; i < channels.length; i++) {
+        const item = channels[i];
+        if (!item.name || !item.stream_url) continue;
+
+        const categoryId = resolveCategoryId(item.category_name, item.target_category_id);
+
+        db.addChannel({
+          name: item.name.trim(),
+          category_id: categoryId,
+          country: item.country || default_country || 'Arabic / MENA',
+          language: item.language || default_language || 'Arabic',
+          logo_url: item.logo_url || 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=120&auto=format&fit=crop&q=80',
+          stream_url: item.stream_url.trim(),
+          stream_type: item.stream_type || 'HLS',
+          resolution: item.resolution || default_resolution || '1080p FHD',
+          order: currentOrderBase + i + 1,
+          is_active: item.is_active !== undefined ? item.is_active : (is_active !== false),
+          notes: `مستوردة من سيرفر IPTV (${item.category_name || 'عام'})`
+        });
+        importedCount++;
+      }
+
+      db.logAdminAction('admin', 'IMPORT_CHANNELS', 'channel', 'batch', `تم استيراد ${importedCount} قناة وتوليد ${newCategoriesCreated} تصنيف جديد.`);
+
+      // Add notification for admin
+      db.addNotification({
+        type: 'system',
+        title: 'اكتمل استيراد القنوات',
+        message: `تمت إضافة ${importedCount} قناة جديدة بنجاح إلى منصة البث وتحديث الأقسام.`
+      });
+
+      return res.json({
+        success: true,
+        imported_count: importedCount,
+        categories_created: newCategoriesCreated,
+        message: `تم استيراد ${importedCount} قناة بنجاح!`
+      });
+    } catch (err: any) {
+      console.error('Error batch importing channels:', err);
+      return res.status(500).json({ error: err.message || 'فشل استيراد القنوات إلى قاعدة البيانات' });
+    }
   });
 
   // -------------------------------------------------------------

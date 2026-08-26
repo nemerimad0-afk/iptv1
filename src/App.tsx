@@ -16,6 +16,7 @@ import { ChannelModal } from './components/ChannelModal';
 import { UserModal } from './components/UserModal';
 import { PlaylistModal } from './components/PlaylistModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
+import { ImportChannelsModal } from './components/ImportChannelsModal';
 import { api } from './services/api';
 import { 
   Channel, 
@@ -49,6 +50,8 @@ export default function App() {
   // Modals state
   const [isChannelModalOpen, setIsChannelModalOpen] = useState(false);
   const [channelToEdit, setChannelToEdit] = useState<Channel | null>(null);
+
+  const [isImportModalOpen, setIsImportModalOpen] = useState(false);
 
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [userToEdit, setUserToEdit] = useState<SubscriberUser | null>(null);
@@ -309,6 +312,7 @@ export default function App() {
                     setChannelToEdit(null);
                     setIsChannelModalOpen(true);
                   }}
+                  onOpenImportModal={() => setIsImportModalOpen(true)}
                   onEditChannel={(ch) => {
                     setChannelToEdit(ch);
                     setIsChannelModalOpen(true);
@@ -459,6 +463,15 @@ export default function App() {
         playlistToEdit={playlistToEdit}
         channels={channels}
         categories={categories}
+      />
+
+      <ImportChannelsModal
+        isOpen={isImportModalOpen}
+        onClose={() => setIsImportModalOpen(false)}
+        categories={categories}
+        onSuccess={async () => {
+          await fetchData(true);
+        }}
       />
 
       <VideoPlayerModal

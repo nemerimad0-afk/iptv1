@@ -10,7 +10,10 @@ import {
   NotificationItem, 
   AdminLog, 
   ServerSettings,
-  SubscriberSession
+  SubscriberSession,
+  ImportPreviewResponse,
+  BatchImportRequest,
+  BatchImportResult
 } from '../types';
 
 const API_BASE = '/api';
@@ -116,6 +119,46 @@ export const api = {
 
   async checkAllStreams(): Promise<{ onlineCount: number; offlineCount: number; errorCount: number; total: number }> {
     return this.checkAllChannels();
+  },
+
+  // --- External IPTV Server Import (M3U & Xtream) ---
+  async previewM3UImport(payload: { url?: string; m3u_text?: string }): Promise<ImportPreviewResponse> {
+    const res = await fetch(`${API_BASE}/import/preview-m3u`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'فشل تحميل ملف أو رابط M3U' }));
+      throw new Error(err.error || 'فشل تحميل وتحليل رابط M3U');
+    }
+    return res.json();
+  },
+
+  async previewXtreamImport(payload: { host: string; username: string; password: string }): Promise<ImportPreviewResponse> {
+    const res = await fetch(`${API_BASE}/import/preview-xtream`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'فشل الاتصال بسيرفر إكستريم' }));
+      throw new Error(err.error || 'فشل الاتصال بسيرفر إكستريم كودز');
+    }
+    return res.json();
+  },
+
+  async batchImportChannels(payload: BatchImportRequest): Promise<BatchImportResult> {
+    const res = await fetch(`${API_BASE}/import/batch-add`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'فشل استيراد القنوات' }));
+      throw new Error(err.error || 'فشل استيراد القنوات المحددة');
+    }
+    return res.json();
   },
 
   // --- Categories ---

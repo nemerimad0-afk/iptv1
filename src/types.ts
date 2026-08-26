@@ -216,3 +216,71 @@ export type ViewMode =
   | 'reports'
   | 'settings'
   | 'subscriber_portal';
+
+export interface ImportedChannelCandidate {
+  id: string;
+  name: string;
+  category_name: string;
+  logo_url: string;
+  stream_url: string;
+  stream_type: StreamType;
+  resolution: string;
+  country: string;
+  language: string;
+  tvg_id?: string;
+  num?: number;
+}
+
+export interface XtreamServerAuthInfo {
+  auth: number;
+  status: string;
+  exp_date?: string;
+  is_trial?: string | number;
+  active_cons?: string | number;
+  max_connections?: string | number;
+  server_name?: string;
+  url?: string;
+  port?: string;
+  https_port?: string;
+  server_protocol?: string;
+  timezone?: string;
+}
+
+export interface ImportPreviewResponse {
+  source_type: 'm3u' | 'xtream';
+  server_info?: XtreamServerAuthInfo;
+  total_found: number;
+  categories_found: string[];
+  channels: ImportedChannelCandidate[];
+}
+
+export interface BatchImportChannelItem {
+  name: string;
+  category_name: string;
+  target_category_id?: string;
+  logo_url?: string;
+  stream_url: string;
+  stream_type?: StreamType;
+  resolution?: string;
+  country?: string;
+  language?: string;
+  is_active?: boolean;
+}
+
+export interface BatchImportRequest {
+  channels: BatchImportChannelItem[];
+  auto_create_categories?: boolean;
+  default_category_id?: string;
+  default_resolution?: string;
+  default_country?: string;
+  default_language?: string;
+}
+
+export interface BatchImportResult {
+  success: boolean;
+  imported_count: number;
+  categories_created: number;
+  errors_count: number;
+  message: string;
+}
+
