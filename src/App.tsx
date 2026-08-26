@@ -17,6 +17,7 @@ import { UserModal } from './components/UserModal';
 import { PlaylistModal } from './components/PlaylistModal';
 import { VideoPlayerModal } from './components/VideoPlayerModal';
 import { ImportChannelsModal } from './components/ImportChannelsModal';
+import { LoginView } from './components/LoginView';
 import { api } from './services/api';
 import { 
   Channel, 
@@ -31,7 +32,11 @@ import {
 import { Loader2 } from 'lucide-react';
 
 export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
+    return localStorage.getItem('iptv_auth_token') === 'authenticated';
+  });
   const [currentView, setCurrentView] = useState<string>('dashboard');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isCheckingStreams, setIsCheckingStreams] = useState<boolean>(false);
@@ -237,6 +242,10 @@ export default function App() {
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const unreadNotificationsCount = safeNotifications.filter(n => !(n.is_read || n.read)).length;
 
+  if (!isAuthenticated) {
+    return <LoginView onLogin={setIsAuthenticated} />;
+  }
+
   return (
     <div className="flex h-screen bg-slate-950 text-slate-100 font-sans antialiased overflow-hidden selection:bg-indigo-500 selection:text-white">
       {/* Sidebar */}
@@ -247,6 +256,8 @@ export default function App() {
         activeConnectionsCount={(connections || []).length}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
+        isOpen={isMobileMenuOpen}
+        onClose={() => setIsMobileMenuOpen(false)}
       />
 
       {/* Main Layout Area */}
@@ -257,6 +268,7 @@ export default function App() {
           onSelectView={setCurrentView}
           unreadCount={unreadNotificationsCount}
           notifications={safeNotifications}
+          onOpenMobileMenu={() => setIsMobileMenuOpen(true)}
           onOpenAddChannel={() => {
             setChannelToEdit(null);
             setIsChannelModalOpen(true);
