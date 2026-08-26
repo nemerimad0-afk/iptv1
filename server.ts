@@ -260,11 +260,21 @@ async function startServer() {
     if (existingConn) {
       db.pingConnection(existingConn.id);
     } else {
-      if (activeConns.length >= maxAllowed) {
+      // User is starting a new channel. 
+      // Auto-disconnect their previous channel on the SAME device (IP) to prevent blocking them
+      const sameDeviceConns = activeConns.filter(c => c.ip === clientIp);
+      if (sameDeviceConns.length > 0) {
+        sameDeviceConns.forEach(c => db.terminateConnection(c.id));
+      }
+
+      // Re-fetch active connections after termination
+      const currentConns = db.getActiveConnections().filter(c => c.user_id === user.id);
+
+      if (currentConns.length >= maxAllowed) {
         db.addNotification({
           type: 'max_connections_exceeded',
           title: `تجاوز حد الاتصالات: ${user.username}`,
-          message: `حاول المستخدم تشغيل اتصال إضافي (${activeConns.length + 1}/${maxAllowed} مسموح) للقناة ${channel.name}.`,
+          message: `حاول المستخدم تشغيل اتصال إضافي (${currentConns.length + 1}/${maxAllowed} مسموح) للقناة ${channel.name}.`,
           user_id: user.id
         });
         return res.status(429).send(`429 Too Many Requests: Maximum concurrent connections limit (${maxAllowed}) reached.`);
