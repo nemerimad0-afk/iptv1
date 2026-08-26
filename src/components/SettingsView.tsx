@@ -1,0 +1,270 @@
+import React, { useState, useEffect } from 'react';
+import { Settings, Server, ShieldCheck, Key, Globe, RefreshCw, Check, Copy, ExternalLink, Code2, AlertTriangle, Radio, Wifi } from 'lucide-react';
+import { ServerSettings } from '../types';
+import { api } from '../services/api';
+
+interface SettingsViewProps {
+  serverHost: string;
+  onUpdateServerHost?: (newHost: string) => void;
+}
+
+export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdateServerHost }) => {
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [customHost, setCustomHost] = useState(serverHost);
+  const [serverName, setServerName] = useState('IPTV Stream Management Core');
+  const [checkInterval, setCheckInterval] = useState('180');
+  const [timezone, setTimezone] = useState('UTC+3 (Riyadh/Cairo)');
+  const [savedSuccess, setSavedSuccess] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    api.getSettings().then(settings => {
+      if (settings.host_url && !settings.host_url.includes('localhost')) {
+        setCustomHost(settings.host_url);
+      } else {
+        setCustomHost(serverHost);
+      }
+      if (settings.server_name) setServerName(settings.server_name);
+      if (settings.auto_monitor_interval_sec) setCheckInterval(String(settings.auto_monitor_interval_sec));
+      if (settings.timezone) setTimezone(settings.timezone);
+    }).catch(() => {
+      setCustomHost(serverHost);
+    });
+  }, [serverHost]);
+
+  const copyToClipboard = (text: string, key: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsLoading(true);
+    try {
+      const cleanHost = customHost.trim().replace(/\/$/, '');
+      await api.updateSettings({
+        host_url: cleanHost,
+        server_name: serverName,
+        auto_monitor_interval_sec: Number(checkInterval),
+        timezone: timezone
+      });
+      if (onUpdateServerHost) {
+        onUpdateServerHost(cleanHost);
+      }
+      setSavedSuccess(true);
+      setTimeout(() => setSavedSuccess(false), 3500);
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const effectiveHost = customHost.trim().replace(/\/$/, '') || serverHost;
+
+  return (
+    <div className="space-y-6 pb-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-900 p-4 rounded-2xl border border-slate-800">
+        <div>
+          <h2 className="text-base font-bold text-white flex items-center gap-2">
+            <Settings className="w-5 h-5 text-cyan-400" />
+            إعدادات المنصة والهوست الخارجي (Custom Server Host & API)
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            تخصيص عنوان الدومين/الخادم الخارجي للروابط، وإعداد فحص القنوات، وتكامل بروتوكول Xtream Codes
+          </p>
+        </div>
+      </div>
+
+      {savedSuccess && (
+        <div className="p-4 rounded-xl bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2 animate-fadeIn">
+          <Check className="w-4 h-4" />
+          <span>تم حفظ عنوان الخادم والإعدادات بنجاح وتحديث كافة الروابط المولّدة!</span>
+        </div>
+      )}
+
+      {/* Host Configuration Panel */}
+      <form onSubmit={handleSave} className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-5">
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Globe className="w-4 h-4 text-cyan-400" />
+            <span>تخصيص عنوان الخادم / الدومين الخارجي (Server Host / Domain)</span>
+          </h3>
+          <span className="text-[10px] bg-cyan-950 text-cyan-300 px-2.5 py-1 rounded-full border border-cyan-800 font-semibold">
+            يعمل على أي متصفح وتطبيق خارجي
+          </span>
+        </div>
+
+        <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+          <label className="block text-xs font-bold text-slate-200">
+            عنوان الهوست الأساسي المستخدم في توليد روابط M3U وXtream Codes (Base URL):
+          </label>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={customHost}
+              onChange={(e) => setCustomHost(e.target.value)}
+              placeholder="https://your-domain.com أو https://my-iptv-server.com"
+              className="flex-1 px-4 py-2.5 rounded-xl bg-slate-900 border border-cyan-500/50 text-white font-mono text-xs focus:outline-none focus:border-cyan-400"
+              dir="ltr"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setCustomHost(window.location.origin)}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
+              title="استخدام رابط المتصفح الحالي"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>استعادة الرابط الحالي</span>
+            </button>
+          </div>
+
+          <div className="text-[11px] text-slate-400 space-y-1">
+            <p className="flex items-center gap-1 text-slate-300">
+              💡 <strong>ملاحظة هامة:</strong> إذا كنت تستخدم دومين خاص أو سيرفر خارجي (VPS / Cloudflare / Ngrok / Nginx Reverse Proxy)، ضعه هنا ليتم إنشاء جميع روابط التشغيل لبرامج IPTV والتطبيقات الخارجية برابط هذا السيرفر دون قيود.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-300 mb-1.5">اسم السيرفر / المنصة</label>
+            <input
+              type="text"
+              value={serverName}
+              onChange={(e) => setServerName(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-300 mb-1.5">المنطقة الزمنية (Timezone)</label>
+            <input
+              type="text"
+              value={timezone}
+              onChange={(e) => setTimezone(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-semibold text-slate-300 mb-1.5">فحص البث الآلي (بالثواني)</label>
+            <select
+              value={checkInterval}
+              onChange={(e) => setCheckInterval(e.target.value)}
+              className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-slate-700 text-white"
+            >
+              <option value="60">كل دقيقة (60s)</option>
+              <option value="180">كل 3 دقائق (180s)</option>
+              <option value="300">كل 5 دقائق (300s)</option>
+              <option value="600">كل 10 دقائق (600s)</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Legal Disclaimer Box */}
+        <div className="p-4 rounded-xl bg-slate-950 border border-slate-800/80 space-y-1.5">
+          <h4 className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+            <ShieldCheck className="w-4 h-4" />
+            <span>إقرار الامتثال والترخيص القانوني</span>
+          </h4>
+          <p className="text-[11px] text-slate-400 leading-relaxed">
+            تم تصميم هذه المنصة لإدارة وتنظيم مصادر البث التلفزيوني المرخصة أو المصرح بها قانونياً. تلتزم المنصة بتشفير بيانات الاعتماد وتأمين الوصول عبر المصادقة المقيدة لمنع إعادة التوزيع غير المصرح به.
+          </p>
+        </div>
+
+        <div className="flex justify-end pt-2">
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="px-6 py-2.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-md transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <Check className="w-4 h-4" />
+            <span>{isLoading ? 'جاري الحفظ...' : 'حفظ الإعدادات وتحديث الروابط'}</span>
+          </button>
+        </div>
+      </form>
+
+      {/* Xtream Codes & API Endpoints Specification */}
+      <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+        <h3 className="text-sm font-bold text-white flex items-center gap-2">
+          <Code2 className="w-4 h-4 text-purple-400" />
+          <span>نقاط نهاية Xtream Codes API المتوافقة (Endpoints Integration)</span>
+        </h3>
+        <p className="text-xs text-slate-400 leading-relaxed">
+          الخادم يدعم بالكامل معيار <strong>Xtream Codes API v2</strong> المتوافق مع كافة مشغلات IPTV العالمية (مثل: IPTV Smarters Pro، TiviMate، XCIPTV، IBO Player، VLC):
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
+          {/* Endpoint 1: Auth & User Info */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="text-cyan-400 font-bold">1. Authentication & Server Info</span>
+              <button
+                onClick={() => copyToClipboard(`${effectiveHost}/player_api.php?username=USER&password=PASS`, 'ep1')}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-cyan-600 text-slate-400 hover:text-white transition"
+              >
+                {copiedKey === 'ep1' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+              GET {effectiveHost}/player_api.php?username=...&password=...
+            </p>
+          </div>
+
+          {/* Endpoint 2: Live Streams List */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="text-purple-400 font-bold">2. Live Streams (JSON)</span>
+              <button
+                onClick={() => copyToClipboard(`${effectiveHost}/player_api.php?username=USER&password=PASS&action=get_live_streams`, 'ep2')}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-purple-600 text-slate-400 hover:text-white transition"
+              >
+                {copiedKey === 'ep2' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+              GET {effectiveHost}/player_api.php?username=...&password=...&action=get_live_streams
+            </p>
+          </div>
+
+          {/* Endpoint 3: Live Categories */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="text-emerald-400 font-bold">3. Live Categories</span>
+              <button
+                onClick={() => copyToClipboard(`${effectiveHost}/player_api.php?username=USER&password=PASS&action=get_live_categories`, 'ep3')}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-emerald-600 text-slate-400 hover:text-white transition"
+              >
+                {copiedKey === 'ep3' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+              GET {effectiveHost}/player_api.php?username=...&password=...&action=get_live_categories
+            </p>
+          </div>
+
+          {/* Endpoint 4: Direct M3U Playlist */}
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+            <div className="flex items-center justify-between text-slate-300">
+              <span className="text-amber-400 font-bold">4. M3U / M3U_PLUS Playlist</span>
+              <button
+                onClick={() => copyToClipboard(`${effectiveHost}/get.php?username=USER&password=PASS&type=m3u_plus&output=m3u8`, 'ep4')}
+                className="p-1.5 rounded-lg bg-slate-800 hover:bg-amber-600 text-slate-400 hover:text-white transition"
+              >
+                {copiedKey === 'ep4' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+              GET {effectiveHost}/get.php?username=...&password=...&type=m3u_plus
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+

@@ -1,0 +1,8 @@
+{
+  "name": "Remix منصة إدارة بث IPTV وتوزيع القنوات",
+  "description": "منصة ويب متكاملة لإدارة مصادر وقنوات البث المباشر القانونية، وإدارة حسابات واشتراكات المستخدمين وتوليد روابط M3U وXtream Codes مع مراقبة حية للسيرفرات.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
