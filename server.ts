@@ -252,7 +252,10 @@ async function startServer() {
     // Check Max Concurrent Connections
     const activeConns = db.getActiveConnections().filter(c => c.user_id === user.id);
     const maxAllowed = user.allowed_devices || 1;
-    const clientIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+    
+    // Extract true client IP (handle proxies)
+    const rawIp = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || '127.0.0.1';
+    const clientIp = rawIp.split(',')[0].trim();
     const userAgent = (req.headers['user-agent'] as string) || 'IPTV Client';
 
     const existingConn = activeConns.find(c => c.ip === clientIp && c.channel_id === channel.id);
@@ -268,16 +271,28 @@ async function startServer() {
       }
 
       // Re-fetch active connections after termination
-      const currentConns = db.getActiveConnections().filter(c => c.user_id === user.id);
+      let currentConns = db.getActiveConnections().filter(c => c.user_id === user.id);
 
+      // If they still exceed the limit (e.g. from a different IP or multiple devices), 
+      // instead of rejecting, we kick the oldest connections to make room for this new one.
       if (currentConns.length >= maxAllowed) {
+        // Sort by started_at ascending (oldest first)
+        currentConns.sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime());
+        
+        // Terminate as many as needed so we have (maxAllowed - 1) left before adding the new one
+        const excessCount = (currentConns.length - maxAllowed) + 1;
+        for (let i = 0; i < excessCount; i++) {
+          const oldest = currentConns[i];
+          db.terminateConnection(oldest.id);
+        }
+        
+        // Add a notification about this
         db.addNotification({
           type: 'max_connections_exceeded',
-          title: `تجاوز حد الاتصالات: ${user.username}`,
-          message: `حاول المستخدم تشغيل اتصال إضافي (${currentConns.length + 1}/${maxAllowed} مسموح) للقناة ${channel.name}.`,
+          title: `تحديث الأجهزة المتصلة: ${user.username}`,
+          message: `تم فصل الجهاز الأقدم للمستخدم للسماح بالاتصال الجديد (الحد الأقصى: ${maxAllowed}).`,
           user_id: user.id
         });
-        return res.status(429).send(`429 Too Many Requests: Maximum concurrent connections limit (${maxAllowed}) reached.`);
       }
 
       db.recordConnection({
