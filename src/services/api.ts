@@ -93,6 +93,58 @@ export const api = {
     return true;
   },
 
+  async deleteChannelsBatch(ids: string[]): Promise<{ success: boolean; count: number }> {
+    const res = await fetch(`${API_BASE}/channels/delete-batch`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    if (!res.ok) throw new Error('فشل الحذف الجماعي للقنوات');
+    return res.json();
+  },
+
+  async clearAllChannels(): Promise<{ success: boolean; count: number }> {
+    const res = await fetch(`${API_BASE}/channels/clear-all`, {
+      method: 'POST'
+    });
+    if (!res.ok) throw new Error('فشل حذف جميع القنوات');
+    return res.json();
+  },
+
+  // --- Database Backup, Restore & Client-Sync ---
+  async exportDatabase(): Promise<any> {
+    const res = await fetch(`${API_BASE}/database/export`);
+    if (!res.ok) throw new Error('فشل تصدير نسخة احتياطية من قاعدة البيانات');
+    return res.json();
+  },
+
+  async importDatabase(databaseJson: any): Promise<{ success: boolean; message: string; channelsCount?: number }> {
+    const res = await fetch(`${API_BASE}/database/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(databaseJson)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: 'فشل استعادة النسخة الاحتياطية' }));
+      throw new Error(err.error || 'فشل استعادة النسخة الاحتياطية');
+    }
+    return res.json();
+  },
+
+  async importFullDatabase(databaseJson: any): Promise<{ success: boolean; message: string; channelsCount?: number }> {
+    return this.importDatabase(databaseJson);
+  },
+
+  async syncDatabase(payload: any): Promise<{ success: boolean; syncedChannels: number; syncedCategories: number; totalChannels: number }> {
+    const res = await fetch(`${API_BASE}/database/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('فشل المزامنة مع السيرفر');
+    return res.json();
+  },
+
   async toggleChannel(id: string): Promise<Channel> {
     const res = await fetch(`${API_BASE}/channels/${id}/toggle`, {
       method: 'POST'

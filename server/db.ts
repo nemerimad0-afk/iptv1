@@ -4,6 +4,8 @@ import crypto from 'crypto';
 import { DatabaseSchema, AdminUser, Category, Channel, PlaylistPackage, SubscriberUser, ActiveConnection, MonitoringLog, NotificationItem, AdminLog, ServerConfig } from './types.js';
 
 const DB_FILE = path.join(process.cwd(), 'data', 'iptv_database.json');
+const DB_BACKUP_FILE = path.join(process.cwd(), 'data', 'iptv_database.bak.json');
+const DB_TEMP_FILE = path.join(process.cwd(), 'data', 'iptv_database.tmp.json');
 
 // Ensure data directory exists
 const dataDir = path.dirname(DB_FILE);
@@ -337,17 +339,39 @@ export class Database {
   }
 
   private load(): DatabaseSchema {
+    // 1. Try reading the main database file
     try {
       if (fs.existsSync(DB_FILE)) {
         const raw = fs.readFileSync(DB_FILE, 'utf-8');
-        const parsed = JSON.parse(raw);
-        return parsed;
+        if (raw && raw.trim().length > 0) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.channels)) {
+            return parsed;
+          }
+        }
       }
     } catch (e) {
-      console.error('Error reading database file, creating fresh database...', e);
+      console.error('Error reading primary database file:', e);
     }
 
-    // Default Seed
+    // 2. Fallback to backup file if main file is missing or corrupted
+    try {
+      if (fs.existsSync(DB_BACKUP_FILE)) {
+        const raw = fs.readFileSync(DB_BACKUP_FILE, 'utf-8');
+        if (raw && raw.trim().length > 0) {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object' && Array.isArray(parsed.channels)) {
+            console.log('Restored database from backup file.');
+            this.saveData(parsed);
+            return parsed;
+          }
+        }
+      }
+    } catch (e) {
+      console.error('Error reading backup database file:', e);
+    }
+
+    // 3. Default Seed
     const initial: DatabaseSchema = {
       admin: {
         id: 'admin_root',
@@ -385,7 +409,14 @@ export class Database {
 
   private saveData(data: DatabaseSchema) {
     try {
-      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+      const jsonStr = JSON.stringify(data, null, 2);
+      
+      // Atomic write using temp file and rename
+      fs.writeFileSync(DB_TEMP_FILE, jsonStr, 'utf-8');
+      fs.renameSync(DB_TEMP_FILE, DB_FILE);
+
+      // Also maintain backup file
+      fs.writeFileSync(DB_BACKUP_FILE, jsonStr, 'utf-8');
     } catch (e) {
       console.error('Failed to write database to disk:', e);
     }
@@ -393,6 +424,87 @@ export class Database {
 
   public save() {
     this.saveData(this.data);
+  }
+
+  // --- Full Database Backup / Export / Import / Sync ---
+  public exportFullDatabase(): DatabaseSchema {
+    return JSON.parse(JSON.stringify(this.data));
+  }
+
+  public importFullDatabase(imported: Partial<DatabaseSchema>): boolean {
+    if (!imported || typeof imported !== 'object') return false;
+
+    if (Array.isArray(imported.channels)) {
+      this.data.channels = imported.channels;
+    }
+    if (Array.isArray(imported.categories)) {
+      this.data.categories = imported.categories;
+    }
+    if (Array.isArray(imported.playlists)) {
+      this.data.playlists = imported.playlists;
+    }
+    if (Array.isArray(imported.users)) {
+      this.data.users = imported.users;
+    }
+    if (imported.server_config) {
+      this.data.server_config = { ...this.data.server_config, ...imported.server_config };
+    }
+    if (imported.admin) {
+      this.data.admin = { ...this.data.admin, ...imported.admin };
+    }
+
+    this.save();
+    return true;
+  }
+
+  public syncWithClient(clientData: { 
+    channels?: Channel[]; 
+    categories?: Category[]; 
+    playlists?: PlaylistPackage[]; 
+    users?: SubscriberUser[];
+    server_config?: Partial<ServerConfig>;
+  }): { syncedChannels: number; syncedCategories: number; totalChannels: number } {
+    let syncedChannels = 0;
+    let syncedCategories = 0;
+
+    // Sync categories
+    if (Array.isArray(clientData.categories) && clientData.categories.length > 0) {
+      for (const clientCat of clientData.categories) {
+        if (!clientCat || !clientCat.id) continue;
+        const exists = this.data.categories.some(c => c.id === clientCat.id || c.name_ar === clientCat.name_ar);
+        if (!exists) {
+          this.data.categories.push(clientCat);
+          syncedCategories++;
+        }
+      }
+    }
+
+    // Sync channels
+    if (Array.isArray(clientData.channels) && clientData.channels.length > 0) {
+      const existingUrls = new Set(this.data.channels.map(c => c.stream_url.trim().toLowerCase()));
+      const existingIds = new Set(this.data.channels.map(c => c.id));
+
+      for (const clientCh of clientData.channels) {
+        if (!clientCh || !clientCh.name || !clientCh.stream_url) continue;
+        const normUrl = clientCh.stream_url.trim().toLowerCase();
+        if (!existingUrls.has(normUrl) && !existingIds.has(clientCh.id)) {
+          this.data.channels.push(clientCh);
+          existingUrls.add(normUrl);
+          existingIds.add(clientCh.id);
+          syncedChannels++;
+        }
+      }
+    }
+
+    if (syncedChannels > 0 || syncedCategories > 0) {
+      this.save();
+    }
+
+    return {
+      syncedChannels,
+      syncedCategories,
+      totalChannels: this.data.channels.length
+    };
   }
 
   // --- Admin ---
@@ -477,6 +589,32 @@ export class Database {
     return newCh;
   }
 
+  public addChannelsBatch(channelsList: Array<Omit<Channel, 'id' | 'created_at' | 'updated_at' | 'status' | 'failure_count' | 'success_count' | 'uptime_percentage'>>): Channel[] {
+    const added: Channel[] = [];
+    const baseTime = Date.now();
+    const nowIso = new Date().toISOString();
+
+    for (let i = 0; i < channelsList.length; i++) {
+      const ch = channelsList[i];
+      const newCh: Channel = {
+        ...ch,
+        id: `ch_${baseTime}_${i}_${Math.random().toString(36).substr(2, 4)}`,
+        status: 'CHECKING',
+        failure_count: 0,
+        success_count: 0,
+        uptime_percentage: 100,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      this.data.channels.push(newCh);
+      added.push(newCh);
+    }
+
+    // Save only once for the entire batch!
+    this.save();
+    return added;
+  }
+
   public updateChannel(id: string, updates: Partial<Channel>): Channel | null {
     const index = this.data.channels.findIndex(c => c.id === id);
     if (index === -1) return null;
@@ -505,6 +643,38 @@ export class Database {
       return true;
     }
     return false;
+  }
+
+  public deleteChannelsBatch(ids: string[]): number {
+    const idSet = new Set(ids);
+    const initialLen = this.data.channels.length;
+    this.data.channels = this.data.channels.filter(c => !idSet.has(c.id));
+    
+    this.data.playlists.forEach(pl => {
+      pl.channel_ids = pl.channel_ids.filter(cid => !idSet.has(cid));
+    });
+    this.data.users.forEach(u => {
+      u.allowed_channel_ids = u.allowed_channel_ids.filter(cid => !idSet.has(cid));
+    });
+
+    const deletedCount = initialLen - this.data.channels.length;
+    if (deletedCount > 0) {
+      this.save();
+    }
+    return deletedCount;
+  }
+
+  public clearAllChannels(): number {
+    const count = this.data.channels.length;
+    this.data.channels = [];
+    this.data.playlists.forEach(pl => {
+      pl.channel_ids = [];
+    });
+    this.data.users.forEach(u => {
+      u.allowed_channel_ids = [];
+    });
+    this.save();
+    return count;
   }
 
   // --- Playlists / Packages ---

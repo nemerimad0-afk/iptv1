@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Settings, Server, ShieldCheck, Key, Globe, RefreshCw, Check, Copy, ExternalLink, Code2, AlertTriangle, Radio, Wifi } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Settings, Server, ShieldCheck, Key, Globe, RefreshCw, Check, Copy, ExternalLink, Code2, AlertTriangle, Radio, Wifi, Database, Download, Upload, HardDrive } from 'lucide-react';
 import { ServerSettings } from '../types';
 import { api } from '../services/api';
 
@@ -16,6 +16,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
   const [timezone, setTimezone] = useState('UTC+3 (Riyadh/Cairo)');
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<string | null>(null);
+  const restoreFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api.getSettings().then(settings => {
@@ -36,6 +38,50 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
     navigator.clipboard.writeText(text);
     setCopiedKey(key);
     setTimeout(() => setCopiedKey(null), 2000);
+  };
+
+  const handleExportDatabase = async () => {
+    try {
+      const res = await fetch('/api/database/export');
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `iptv_database_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setBackupStatus('تم تصدير النسخة الاحتياطية بنجاح!');
+      setTimeout(() => setBackupStatus(null), 4000);
+    } catch (err) {
+      console.error(err);
+      alert('فشل تصدير النسخة الاحتياطية');
+    }
+  };
+
+  const handleImportDatabase = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const jsonData = JSON.parse(text);
+      const res = await api.importFullDatabase(jsonData);
+      if (res.success) {
+        setBackupStatus(`تمت استعادة قاعدة البيانات بنجاح (${res.channelsCount} قناة)! جارِ تحديث الصفحة...`);
+        setTimeout(() => {
+          window.location.reload();
+        }, 1500);
+      } else {
+        alert('فشل استيراد قاعدة البيانات');
+      }
+    } catch (err) {
+      console.error(err);
+      alert('الملف المحدد غير صالح كملف JSON لقاعدة البيانات');
+    } finally {
+      if (restoreFileRef.current) restoreFileRef.current.value = '';
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -261,6 +307,80 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
             <p className="text-[11px] text-slate-500 break-all" dir="ltr">
               GET {effectiveHost}/get.php?username=...&password=...&type=m3u_plus
             </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Database Backup & Persistence Management */}
+      <div className="p-6 rounded-2xl bg-slate-900 border border-slate-800 space-y-4">
+        <input
+          type="file"
+          ref={restoreFileRef}
+          onChange={handleImportDatabase}
+          accept=".json"
+          className="hidden"
+        />
+
+        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="flex items-center gap-2">
+            <Database className="w-5 h-5 text-indigo-400" />
+            <div>
+              <h3 className="text-sm font-bold text-white">النسخ الاحتياطي والحفظ الدائم لقاعدة البيانات (Backup & Persistence)</h3>
+              <p className="text-xs text-slate-400">حفظ فوري ذري لكل القنوات والباقات والحسابات، مع إمكانية التصدير والاستيراد بنقرة واحدة</p>
+            </div>
+          </div>
+          <span className="text-[10px] bg-emerald-950 text-emerald-300 px-2.5 py-1 rounded-full border border-emerald-800 font-semibold flex items-center gap-1">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+            حفظ ذري نشط
+          </span>
+        </div>
+
+        {backupStatus && (
+          <div className="p-3 rounded-xl bg-indigo-950/70 border border-indigo-500/50 text-indigo-200 text-xs flex items-center gap-2">
+            <Check className="w-4 h-4 text-emerald-400" />
+            <span>{backupStatus}</span>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between space-y-3">
+            <div>
+              <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                <Download className="w-4 h-4 text-cyan-400" />
+                تصدير نسخة احتياطية كاملة (JSON)
+              </h4>
+              <p className="text-[11px] text-slate-400 mt-1">
+                تنزيل ملف يحتوي على كافة القنوات والتصنيفات والمشتركين والباقات والإعدادات لحفظها على جهازك أو استعادتها في أي وقت.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleExportDatabase}
+              className="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>تنزيل النسخة الاحتياطية الآن</span>
+            </button>
+          </div>
+
+          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 flex flex-col justify-between space-y-3">
+            <div>
+              <h4 className="text-xs font-bold text-white flex items-center gap-2">
+                <Upload className="w-4 h-4 text-amber-400" />
+                استعادة قاعدة البيانات من ملف (JSON)
+              </h4>
+              <p className="text-[11px] text-slate-400 mt-1">
+                استعادة سريعة لجميع القنوات والمستخدمين والإعدادات المحفوظة مسبقاً في حال أردت إعادة تهيئة السيرفر.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => restoreFileRef.current?.click()}
+              className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer"
+            >
+              <Upload className="w-4 h-4 text-amber-400" />
+              <span>رفع واستعادة ملف النسخة الاحتياطية</span>
+            </button>
           </div>
         </div>
       </div>

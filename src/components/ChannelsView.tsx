@@ -1,8 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { 
   Tv, 
   Search, 
-  Filter, 
   Plus, 
   Play, 
   Edit, 
@@ -11,13 +10,15 @@ import {
   CheckCircle2, 
   XCircle, 
   AlertTriangle, 
-  Globe, 
-  Layers, 
-  Activity, 
   Power,
   Grid,
   List,
-  DownloadCloud
+  DownloadCloud,
+  CheckSquare,
+  Square,
+  ShieldCheck,
+  Save,
+  Upload
 } from 'lucide-react';
 import { Channel, Category } from '../types';
 
@@ -28,6 +29,10 @@ interface ChannelsViewProps {
   onOpenImportModal: () => void;
   onEditChannel: (channel: Channel) => void;
   onDeleteChannel: (channelId: string) => void;
+  onDeleteChannelsBatch?: (channelIds: string[]) => Promise<void>;
+  onClearAllChannels?: () => Promise<void>;
+  onExportBackup?: () => void;
+  onImportBackup?: (file: File) => Promise<void>;
   onToggleActive: (channelId: string) => void;
   onCheckChannel: (channelId: string) => void;
   onCheckAllChannels: () => void;
@@ -42,6 +47,10 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
   onOpenImportModal,
   onEditChannel,
   onDeleteChannel,
+  onDeleteChannelsBatch,
+  onClearAllChannels,
+  onExportBackup,
+  onImportBackup,
   onToggleActive,
   onCheckChannel,
   onCheckAllChannels,
@@ -56,6 +65,9 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
   const [selectedStatus, setSelectedStatus] = useState('ALL');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [checkingId, setCheckingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [isProcessingBulk, setIsProcessingBulk] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, Category>();
@@ -99,28 +111,135 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
     }
   };
 
+  const toggleSelectAll = () => {
+    if (selectedIds.size === filteredChannels.length && filteredChannels.length > 0) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(filteredChannels.map(c => c.id)));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    const newSet = new Set(selectedIds);
+    if (newSet.has(id)) {
+      newSet.delete(id);
+    } else {
+      newSet.add(id);
+    }
+    setSelectedIds(newSet);
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.size === 0) return;
+    if (!window.confirm(`هل أنت متأكد من رغبتك في حذف ${selectedIds.size} قناة محددة نهائياً من قاعدة البيانات ومصادر البث؟`)) return;
+    
+    setIsProcessingBulk(true);
+    try {
+      if (onDeleteChannelsBatch) {
+        await onDeleteChannelsBatch(Array.from(selectedIds));
+      } else {
+        for (const id of Array.from(selectedIds)) {
+          await onDeleteChannel(id);
+        }
+      }
+      setSelectedIds(new Set());
+    } finally {
+      setIsProcessingBulk(false);
+    }
+  };
+
+  const handleClearAll = async () => {
+    if (safeChannels.length === 0) return;
+    if (!window.confirm(`تحذير: سيتم حذف جميع القنوات (${safeChannels.length} قناة) نهائياً من الخادم ومصادر البث. هل أنت متأكد؟`)) return;
+    
+    setIsProcessingBulk(true);
+    try {
+      if (onClearAllChannels) {
+        await onClearAllChannels();
+      }
+      setSelectedIds(new Set());
+    } finally {
+      setIsProcessingBulk(false);
+    }
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (onImportBackup) {
+      setIsProcessingBulk(true);
+      try {
+        await onImportBackup(file);
+      } finally {
+        setIsProcessingBulk(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const isAllSelected = filteredChannels.length > 0 && selectedIds.size === filteredChannels.length;
+
   return (
     <div className="space-y-6 pb-12">
+      {/* Hidden file input for backup restore */}
+      <input 
+        type="file" 
+        ref={fileInputRef} 
+        onChange={handleFileChange} 
+        accept=".json" 
+        className="hidden" 
+      />
+
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/60 p-4 rounded-xl border border-slate-700">
         <div>
-          <h2 className="text-base font-bold text-white flex items-center gap-2">
-            <Tv className="w-5 h-5 text-indigo-400" />
-            قائمة القنوات ومصادر البث ({channels.length} قناة)
-          </h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <Tv className="w-5 h-5 text-indigo-400" />
+              قائمة القنوات ومصادر البث ({channels.length} قناة)
+            </h2>
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              حفظ دائم
+            </span>
+          </div>
           <p className="text-xs text-slate-400 mt-0.5">
-            إدارة روابط HLS/M3U8 وتحديث المصادر والتحقق التلقائي من الجاهزية
+            إدارة روابط HLS/M3U8 وتحديث المصادر والتحقق التلقائي مع حفظ دائم فوري للتعديلات والحذف
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          {/* Backup / Export Button */}
+          {onExportBackup && (
+            <button
+              onClick={onExportBackup}
+              title="تصدير نسخة احتياطية من جميع القنوات والإعدادات"
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 text-cyan-400" />
+              <span>نسخ احتياطي (JSON)</span>
+            </button>
+          )}
+
+          {/* Restore / Import Backup Button */}
+          {onImportBackup && (
+            <button
+              onClick={() => fileInputRef.current?.click()}
+              title="استعادة قاعدة البيانات من ملف JSON سابق"
+              className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Upload className="w-3.5 h-3.5 text-amber-400" />
+              <span>استعادة نسخة</span>
+            </button>
+          )}
+
           <button
             onClick={onCheckAllChannels}
             disabled={isCheckingAll}
             className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium flex items-center gap-1.5 transition cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-indigo-400 ${isCheckingAll ? 'animate-spin' : ''}`} />
-            <span>{isCheckingAll ? 'جارِ الفحص...' : 'فحص جميع القنوات'}</span>
+            <span>{isCheckingAll ? 'جارِ الفحص...' : 'فحص القنوات'}</span>
           </button>
 
           <button
@@ -128,7 +247,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
             className="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition cursor-pointer"
           >
             <DownloadCloud className="w-4 h-4" />
-            <span>استيراد قنوات (M3U / Xtream)</span>
+            <span>استيراد قنوات</span>
           </button>
 
           <button
@@ -136,10 +255,38 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
             className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>إضافة قناة جديدة</span>
+            <span>إضافة قناة</span>
           </button>
         </div>
       </div>
+
+      {/* Bulk Action Bar (Visible when channels are selected) */}
+      {selectedIds.size > 0 && (
+        <div className="p-3.5 rounded-xl bg-indigo-950/80 border border-indigo-500/50 flex flex-wrap items-center justify-between gap-3 animate-in fade-in duration-200">
+          <div className="flex items-center gap-2">
+            <CheckSquare className="w-4 h-4 text-indigo-400" />
+            <span className="text-xs font-bold text-white">
+              تم تحديد {selectedIds.size} من أصل {filteredChannels.length} قناة
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setSelectedIds(new Set())}
+              className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs transition cursor-pointer"
+            >
+              إلغاء التحديد
+            </button>
+            <button
+              onClick={handleBulkDelete}
+              disabled={isProcessingBulk}
+              className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shadow-rose-600/30 transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>{isProcessingBulk ? 'جارِ الحذف...' : `حذف المحدد (${selectedIds.size}) نهائياً`}</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Filter & Search Bar */}
       <div className="p-4 rounded-xl bg-slate-800/40 border border-slate-700 flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
@@ -184,6 +331,19 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
             <option value="DISABLED">معطلة يدوياً (Disabled)</option>
           </select>
 
+          {/* Delete All Button */}
+          {safeChannels.length > 0 && (
+            <button
+              onClick={handleClearAll}
+              disabled={isProcessingBulk}
+              title="حذف جميع القنوات نهائياً من السيرفر"
+              className="px-3 py-2 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5 text-rose-400" />
+              <span className="hidden sm:inline">حذف الكل</span>
+            </button>
+          )}
+
           {/* View Toggle */}
           <div className="flex bg-slate-900 p-1 rounded-lg border border-slate-700">
             <button
@@ -213,7 +373,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
         <div className="p-12 text-center bg-slate-800/40 rounded-xl border border-slate-700 text-slate-400">
           <Tv className="w-10 h-10 mx-auto mb-2 opacity-40 text-slate-500" />
           <p className="text-sm font-semibold">لم يتم العثور على قنوات تطابق البحث</p>
-          <p className="text-xs text-slate-500 mt-1">جرّب تغيير كلمات البحث أو إعادة تعيين الفلاتر</p>
+          <p className="text-xs text-slate-500 mt-1">جرّب تغيير كلمات البحث أو استيراد قنوات جديدة عبر رابط M3U / Xtream</p>
         </div>
       ) : viewMode === 'table' ? (
         <div className="bg-slate-800/40 rounded-xl border border-slate-700 overflow-hidden shadow-xs">
@@ -221,6 +381,19 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
             <table className="w-full text-right text-xs">
               <thead className="bg-slate-900/80 border-b border-slate-700 text-slate-400 font-medium uppercase tracking-wider">
                 <tr>
+                  <th className="py-3.5 px-3 w-10 text-center">
+                    <button 
+                      onClick={toggleSelectAll}
+                      className="text-slate-400 hover:text-white transition cursor-pointer"
+                      title={isAllSelected ? "إلغاء تحديد الكل" : "تحديد الكل"}
+                    >
+                      {isAllSelected ? (
+                        <CheckSquare className="w-4 h-4 text-indigo-400" />
+                      ) : (
+                        <Square className="w-4 h-4" />
+                      )}
+                    </button>
+                  </th>
                   <th className="py-3.5 px-4 font-medium">#</th>
                   <th className="py-3.5 px-4 font-medium">القناة والشعار</th>
                   <th className="py-3.5 px-4 font-medium">التصنيف</th>
@@ -235,11 +408,26 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                 {filteredChannels.map((ch, idx) => {
                   const cat = categoryMap.get(ch.category_id);
                   const isChecking = checkingId === ch.id;
+                  const isSelected = selectedIds.has(ch.id);
                   return (
                     <tr
                       key={ch.id}
-                      className={`hover:bg-slate-800/40 transition ${!ch.is_active ? 'opacity-50' : ''}`}
+                      className={`hover:bg-slate-800/40 transition ${!ch.is_active ? 'opacity-50' : ''} ${isSelected ? 'bg-indigo-950/30' : ''}`}
                     >
+                      {/* Checkbox */}
+                      <td className="py-3.5 px-3 text-center">
+                        <button
+                          onClick={() => toggleSelectOne(ch.id)}
+                          className="text-slate-400 hover:text-white transition cursor-pointer"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-4 h-4 text-indigo-400" />
+                          ) : (
+                            <Square className="w-4 h-4 text-slate-500" />
+                          )}
+                        </button>
+                      </td>
+
                       <td className="py-3.5 px-4 font-mono text-slate-500">{idx + 1}</td>
 
                       {/* Logo & Name */}
@@ -378,7 +566,7 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                           {/* Delete */}
                           <button
                             onClick={() => onDeleteChannel(ch.id)}
-                            title="حذف القناة"
+                            title="حذف القناة نهائياً"
                             className="p-2 rounded-lg bg-slate-800 text-slate-400 hover:text-rose-400 hover:bg-rose-950/40 transition cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -398,16 +586,27 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
           {filteredChannels.map((ch) => {
             const cat = categoryMap.get(ch.category_id);
             const isChecking = checkingId === ch.id;
+            const isSelected = selectedIds.has(ch.id);
             return (
               <div
                 key={ch.id}
-                className={`p-5 rounded-2xl bg-slate-900 border border-slate-800 hover:border-slate-700 transition flex flex-col justify-between ${
-                  !ch.is_active ? 'opacity-60' : ''
-                }`}
+                className={`p-5 rounded-2xl bg-slate-900 border transition flex flex-col justify-between ${
+                  isSelected ? 'border-indigo-500 bg-indigo-950/20' : 'border-slate-800 hover:border-slate-700'
+                } ${!ch.is_active ? 'opacity-60' : ''}`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-3">
                     <div className="flex items-center gap-3">
+                      <button
+                        onClick={() => toggleSelectOne(ch.id)}
+                        className="text-slate-400 hover:text-white transition cursor-pointer"
+                      >
+                        {isSelected ? (
+                          <CheckSquare className="w-4 h-4 text-indigo-400" />
+                        ) : (
+                          <Square className="w-4 h-4 text-slate-500" />
+                        )}
+                      </button>
                       <img
                         src={ch.logo_url}
                         alt={ch.name}
@@ -483,9 +682,9 @@ export const ChannelsView: React.FC<ChannelsViewProps> = ({
                   <button
                     onClick={() => onDeleteChannel(ch.id)}
                     className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-rose-400 transition cursor-pointer"
-                    title="حذف"
+                    title="حذف نهائي"
                   >
-                    <Trash2 className="w-4 h-4" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>

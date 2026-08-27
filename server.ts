@@ -697,6 +697,7 @@ async function startServer() {
 
       let importedCount = 0;
       const currentOrderBase = db.getChannels().length;
+      const channelsToAdd: any[] = [];
 
       for (let i = 0; i < channels.length; i++) {
         const item = channels[i];
@@ -704,7 +705,7 @@ async function startServer() {
 
         const categoryId = resolveCategoryId(item.category_name, item.target_category_id);
 
-        db.addChannel({
+        channelsToAdd.push({
           name: item.name.trim(),
           category_id: categoryId,
           country: item.country || default_country || 'Arabic / MENA',
@@ -717,7 +718,11 @@ async function startServer() {
           is_active: item.is_active !== undefined ? item.is_active : (is_active !== false),
           notes: `مستوردة من سيرفر IPTV (${item.category_name || 'عام'})`
         });
-        importedCount++;
+      }
+
+      if (channelsToAdd.length > 0) {
+        db.addChannelsBatch(channelsToAdd);
+        importedCount = channelsToAdd.length;
       }
 
       db.logAdminAction('admin', 'IMPORT_CHANNELS', 'channel', 'batch', `تم استيراد ${importedCount} قناة وتوليد ${newCategoriesCreated} تصنيف جديد.`);
@@ -733,12 +738,60 @@ async function startServer() {
         success: true,
         imported_count: importedCount,
         categories_created: newCategoriesCreated,
-        message: `تم استيراد ${importedCount} قناة بنجاح!`
+        message: `تم استيراد ${importedCount} قناة بنجاح وحفظها نهائياً!`
       });
     } catch (err: any) {
       console.error('Error batch importing channels:', err);
       return res.status(500).json({ error: err.message || 'فشل استيراد القنوات إلى قاعدة البيانات' });
     }
+  });
+
+  // Batch delete channels
+  app.post('/api/channels/delete-batch', (req, res) => {
+    const { ids } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: 'لم يتم تحديد أي قنوات للحذف' });
+    }
+    const deletedCount = db.deleteChannelsBatch(ids);
+    db.logAdminAction('admin', 'CHANNELS_BATCH_DELETE', 'channel', 'batch', `حذف جماعي لـ ${deletedCount} قناة`);
+    return res.json({ success: true, count: deletedCount });
+  });
+
+  // Clear all channels
+  app.post('/api/channels/clear-all', (req, res) => {
+    const count = db.clearAllChannels();
+    db.logAdminAction('admin', 'CHANNELS_CLEAR_ALL', 'channel', 'all', `حذف جميع القنوات (${count} قناة) نهائياً`);
+    return res.json({ success: true, count });
+  });
+
+  // -------------------------------------------------------------
+  // 3.8. DATABASE BACKUP, RESTORE & AUTO-SYNC API
+  // -------------------------------------------------------------
+
+  app.get('/api/database/export', (req, res) => {
+    const exportData = db.exportFullDatabase();
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Content-Disposition', `attachment; filename="iptv_backup_${new Date().toISOString().slice(0, 10)}.json"`);
+    return res.json(exportData);
+  });
+
+  app.post('/api/database/import', (req, res) => {
+    const importedData = req.body;
+    if (!importedData || typeof importedData !== 'object') {
+      return res.status(400).json({ error: 'ملف النسخة الاحتياطية غير صالح' });
+    }
+    const success = db.importFullDatabase(importedData);
+    if (!success) {
+      return res.status(400).json({ error: 'فشل استعادة النسخة الاحتياطية' });
+    }
+    db.logAdminAction('admin', 'DB_RESTORE', 'system', 'database', 'استعادة قاعدة البيانات من نسخة احتياطية');
+    return res.json({ success: true, message: 'تمت استعادة قاعدة البيانات وتحديث كافة القنوات والمستخدمين بنجاح!' });
+  });
+
+  app.post('/api/database/sync', (req, res) => {
+    const syncData = req.body;
+    const result = db.syncWithClient(syncData);
+    return res.json({ success: true, ...result });
   });
 
   // -------------------------------------------------------------

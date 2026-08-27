@@ -140,6 +140,52 @@ export default function App() {
     }
   };
 
+  const handleDeleteChannelsBatch = async (channelIds: string[]) => {
+    await api.deleteChannelsBatch(channelIds);
+    await fetchData(true);
+  };
+
+  const handleClearAllChannels = async () => {
+    await api.clearAllChannels();
+    await fetchData(true);
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const res = await fetch('/api/database/export');
+      const data = await res.json();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `iptv_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Failed to export backup:', err);
+      alert('فشل تصدير النسخة الاحتياطية');
+    }
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const jsonData = JSON.parse(text);
+      const res = await api.importFullDatabase(jsonData);
+      if (res.success) {
+        alert(`تمت استعادة النسخة الاحتياطية بنجاح! تم استعادة ${res.channelsCount} قناة.`);
+        await fetchData(true);
+      } else {
+        alert('فشل استيراد النسخة الاحتياطية');
+      }
+    } catch (err) {
+      console.error('Failed to import backup:', err);
+      alert('الملف المحدد غير صالح كنسخة احتياطية JSON');
+    }
+  };
+
   const handleToggleChannelActive = async (id: string) => {
     await api.toggleChannel(id);
     await fetchData(true);
@@ -330,6 +376,10 @@ export default function App() {
                     setIsChannelModalOpen(true);
                   }}
                   onDeleteChannel={handleDeleteChannel}
+                  onDeleteChannelsBatch={handleDeleteChannelsBatch}
+                  onClearAllChannels={handleClearAllChannels}
+                  onExportBackup={handleExportBackup}
+                  onImportBackup={handleImportBackup}
                   onToggleActive={handleToggleChannelActive}
                   onCheckChannel={handleCheckSingleChannel}
                   onCheckAllChannels={handleCheckAllChannels}
