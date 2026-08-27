@@ -373,41 +373,76 @@ async function startServer() {
     }
 
     try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
+
       const upstreamRes = await fetch(streamUrl, {
+        signal: controller.signal,
         headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-          'Accept': '*/*'
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+          'Accept': '*/*',
+          'Referer': streamUrl
         }
       });
 
+      clearTimeout(timeoutId);
+
       if (!upstreamRes.ok) {
-        return res.redirect(302, streamUrl);
+        return res.status(upstreamRes.status).send(`Upstream stream returned HTTP ${upstreamRes.status}`);
       }
 
       const contentType = upstreamRes.headers.get('content-type') || 'application/vnd.apple.mpegurl';
-      res.setHeader('Content-Type', contentType);
       res.setHeader('Access-Control-Allow-Origin', '*');
-      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', '*');
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
-      if (contentType.includes('mpegurl') || streamUrl.includes('.m3u8')) {
+      const isM3U8 = contentType.toLowerCase().includes('mpegurl') || 
+                     contentType.toLowerCase().includes('application/x-mpegurl') || 
+                     contentType.toLowerCase().includes('application/vnd.apple.mpegurl') ||
+                     streamUrl.toLowerCase().includes('.m3u8');
+
+      if (isM3U8) {
+        res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
         const text = await upstreamRes.text();
         const baseUrlObj = new URL(streamUrl);
         const basePath = streamUrl.substring(0, streamUrl.lastIndexOf('/') + 1);
 
         const rewritten = text.split('\n').map(line => {
           const trimmed = line.trim();
-          if (!trimmed || trimmed.startsWith('#')) return line;
-          if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) return trimmed;
-          if (trimmed.startsWith('/')) return `${baseUrlObj.origin}${trimmed}`;
-          return `${basePath}${trimmed}`;
+          if (!trimmed || trimmed.startsWith('#')) {
+            // Check for URI in tags like #EXT-X-KEY:METHOD=...,URI="..."
+            if (trimmed.startsWith('#EXT-X-KEY') && trimmed.includes('URI="')) {
+              return trimmed.replace(/URI="([^"]+)"/, (match, uri) => {
+                let absUri = uri;
+                if (!uri.startsWith('http://') && !uri.startsWith('https://')) {
+                  absUri = uri.startsWith('/') ? `${baseUrlObj.origin}${uri}` : `${basePath}${uri}`;
+                }
+                return `URI="/api/stream-proxy?url=${encodeURIComponent(absUri)}"`;
+              });
+            }
+            return line;
+          }
+
+          let absoluteTarget = trimmed;
+          if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+            absoluteTarget = trimmed.startsWith('/') ? `${baseUrlObj.origin}${trimmed}` : `${basePath}${trimmed}`;
+          }
+
+          // Route all sub-manifests and TS chunks through the proxy to bypass any CORS restrictions
+          return `/api/stream-proxy?url=${encodeURIComponent(absoluteTarget)}`;
         }).join('\n');
 
         return res.send(rewritten);
       }
 
-      return res.redirect(302, streamUrl);
+      // For TS video chunks or binary streams:
+      res.setHeader('Content-Type', contentType);
+      const arrayBuffer = await upstreamRes.arrayBuffer();
+      return res.send(Buffer.from(arrayBuffer));
     } catch (e: any) {
-      return res.redirect(302, streamUrl);
+      console.warn(`[Stream Proxy Error for ${streamUrl}]:`, e.message);
+      return res.status(502).json({ error: 'تعذر تحميل بث القناة من المصدر الخارجي', details: e.message });
     }
   });
 

@@ -41,6 +41,7 @@ import {
 } from 'lucide-react';
 import { Channel, Category } from '../types';
 import { api } from '../services/api';
+import { HlsPlayer } from './HlsPlayer';
 
 interface StandaloneSubscriberPortalProps {}
 
@@ -512,51 +513,16 @@ export const StandaloneSubscriberPortal: React.FC<StandaloneSubscriberPortalProp
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Main Video Player Screen (2 Cols) */}
               <div className="lg:col-span-2 space-y-3">
-                <div 
-                  className={`w-full rounded-2xl bg-black border border-slate-800 overflow-hidden shadow-2xl relative flex items-center justify-center group ${
-                    aspectRatio === '16/9' ? 'aspect-video' : aspectRatio === '4/3' ? 'aspect-4/3' : 'aspect-video'
-                  }`}
-                >
-                  {activeChannel ? (
-                    activeChannel.stream_url.endsWith('.mp4') ? (
-                      <video
-                        key={`${activeChannel.id}-${playerKey}`}
-                        src={activeChannel.stream_url}
-                        controls
-                        autoPlay
-                        playsInline
-                        className="w-full h-full object-contain"
-                      />
-                    ) : (
-                      <iframe
-                        key={`${activeChannel.id}-${playerKey}`}
-                        src={`https://play.m3u8.dev/?url=${encodeURIComponent(activeChannel.stream_url)}`}
-                        title={activeChannel.name}
-                        className="w-full h-full border-0"
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
-                        allowFullScreen
-                      />
-                    )
-                  ) : (
-                    <div className="text-center text-slate-500 space-y-2">
-                      <Tv className="w-12 h-12 mx-auto opacity-30" />
-                      <p className="text-xs">اختر قناة من القائمة لبدء المشاهدة المباشرة</p>
-                    </div>
-                  )}
-
-                  {/* Top overlay badges inside player */}
-                  {activeChannel && (
-                    <div className="absolute top-3 right-3 flex items-center gap-2 z-10 pointer-events-none">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-slate-900/80 backdrop-blur-md text-emerald-400 border border-emerald-500/30">
-                        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                        بث مباشر LIVE
-                      </span>
-                      <span className="px-2 py-0.5 rounded-md text-[10px] font-mono font-bold bg-slate-900/80 backdrop-blur-md text-cyan-300 border border-slate-700">
-                        {activeChannel.resolution || '1080p'}
-                      </span>
-                    </div>
-                  )}
-                </div>
+                <HlsPlayer
+                  key={`${activeChannel?.id}-${playerKey}`}
+                  channel={activeChannel}
+                  aspectRatio={aspectRatio as any}
+                  autoPlay={true}
+                  onPreviousChannel={handlePrevChannel}
+                  onNextChannel={handleNextChannel}
+                  hasPrevious={!!activeChannel}
+                  hasNext={!!activeChannel}
+                />
 
                 {/* Player Toolbar & Active Channel Details */}
                 {activeChannel && (
