@@ -304,6 +304,8 @@ const defaultServerConfig: ServerConfig = {
   server_name: 'IPTV Stream Management Core',
   host_url: process.env.APP_URL || 'http://localhost:3000',
   port: 3000,
+  admin_path: '/admin',
+  hide_admin_on_root: false,
   auto_monitor_enabled: true,
   auto_monitor_interval_sec: 180, // every 3 minutes
   xtream_api_enabled: true,

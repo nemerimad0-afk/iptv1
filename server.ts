@@ -1095,6 +1095,40 @@ async function startServer() {
     });
   });
 
+  app.post('/api/subscriber/change-password', (req, res) => {
+    const { username, current_password, new_password } = req.body;
+    if (!username || !current_password || !new_password) {
+      return res.status(400).json({ error: 'يرجى إدخال جميع الحقول المطلوبة' });
+    }
+    if (new_password.length < 4) {
+      return res.status(400).json({ error: 'كلمة المرور يجب ألا تقل عن 4 خانات' });
+    }
+
+    const user = db.getUserByUsername(username);
+    if (!user || user.password !== current_password) {
+      return res.status(401).json({ error: 'كلمة المرور الحالية غير صحيحة' });
+    }
+
+    const updated = db.updateUser(user.id, { password: new_password });
+    if (!updated) return res.status(500).json({ error: 'فشل تغيير كلمة المرور' });
+
+    db.logAdminAction(user.username, 'SUBSCRIBER_PASS_CHANGE', 'user', user.id, `المشترك ${user.username} قام بتغيير كلمة مروره`);
+    return res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
+  });
+
+  app.post('/api/subscriber/reset-connections', (req, res) => {
+    const { username, password } = req.body;
+    const user = db.getUserByUsername(username);
+    if (!user || user.password !== password) {
+      return res.status(401).json({ error: 'بيانات الحساب غير صحيحة' });
+    }
+
+    const userConns = db.getActiveConnections().filter(c => c.user_id === user.id);
+    userConns.forEach(c => db.terminateConnection(c.id));
+
+    return res.json({ success: true, closed_count: userConns.length });
+  });
+
   // -------------------------------------------------------------
   // 10. SERVER CONFIGURATION & DEMO RESET
   // -------------------------------------------------------------

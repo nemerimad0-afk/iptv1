@@ -11,12 +11,11 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleAdminSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     setIsLoading(true);
 
-    // Simulate validation
     setTimeout(() => {
       if (username === 'Admin' && password === 'Kanaan@731963') {
         localStorage.setItem('iptv_auth_token', 'authenticated');
@@ -25,9 +24,10 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
         setError('اسم المستخدم أو كلمة المرور غير صحيحة');
         setIsLoading(false);
       }
-    }, 600);
+    }, 500);
   };
 
+  // Dedicated Secret Admin Login Screen
   return (
     <div className="min-h-screen bg-slate-950 flex flex-col justify-center py-12 sm:px-6 lg:px-8 selection:bg-indigo-500 selection:text-white" dir="rtl">
       <div className="sm:mx-auto sm:w-full sm:max-w-md">
@@ -38,16 +38,16 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
           </div>
         </div>
         <h2 className="mt-6 text-center text-3xl font-extrabold text-white">
-          تسجيل الدخول للإدارة
+          لوحة تحكم الإدارة
         </h2>
         <p className="mt-2 text-center text-sm text-slate-400">
-          منصة إدارة بث IPTV وتوزيع القنوات
+          تسجيل دخول المسؤولين (Admin Management Area)
         </p>
       </div>
 
       <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md">
         <div className="bg-slate-900 py-8 px-4 shadow-2xl shadow-indigo-900/10 sm:rounded-2xl sm:px-10 border border-slate-800">
-          <form className="space-y-6" onSubmit={handleSubmit}>
+          <form className="space-y-6" onSubmit={handleAdminSubmit}>
             {error && (
               <div className="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-400 text-center font-bold">
                 {error}
@@ -102,7 +102,7 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
               {isLoading ? (
                 <Loader2 className="w-5 h-5 animate-spin" />
               ) : (
-                'تسجيل الدخول'
+                'تسجيل الدخول للإدارة'
               )}
             </button>
           </form>

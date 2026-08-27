@@ -159,6 +159,8 @@ export interface ServerSettings {
   host_url: string;
   current_base_url?: string;
   port: number;
+  admin_path?: string;
+  hide_admin_on_root?: boolean;
   auto_monitor_enabled: boolean;
   auto_monitor_interval_sec: number;
   xtream_api_enabled: boolean;

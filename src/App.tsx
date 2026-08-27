@@ -12,6 +12,7 @@ import { NotificationsView } from './components/NotificationsView';
 import { ReportsView } from './components/ReportsView';
 import { SettingsView } from './components/SettingsView';
 import { UserPortalView } from './components/UserPortalView';
+import { StandaloneSubscriberPortal } from './components/StandaloneSubscriberPortal';
 import { ChannelModal } from './components/ChannelModal';
 import { UserModal } from './components/UserModal';
 import { PlaylistModal } from './components/PlaylistModal';
@@ -27,7 +28,8 @@ import {
   ActiveConnection, 
   Notification, 
   StreamCheckLog, 
-  DashboardStats 
+  DashboardStats,
+  ServerSettings
 } from './types';
 import { Loader2 } from 'lucide-react';
 
@@ -51,6 +53,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [logs, setLogs] = useState<StreamCheckLog[]>([]);
   const [serverHost, setServerHost] = useState<string>(window.location.origin);
+  const [serverSettings, setServerSettings] = useState<ServerSettings | null>(null);
 
   // Modals state
   const [isChannelModalOpen, setIsChannelModalOpen] = useState(false);
@@ -100,10 +103,13 @@ export default function App() {
       setConnections(connectionsData);
       setNotifications(notificationsData);
       setLogs(logsData);
-      if (settingsData && settingsData.host_url && !settingsData.host_url.includes('localhost') && !settingsData.host_url.includes('0.0.0.0')) {
-        setServerHost(settingsData.host_url.replace(/\/$/, ''));
-      } else {
-        setServerHost(window.location.origin);
+      if (settingsData) {
+        setServerSettings(settingsData);
+        if (settingsData.host_url && !settingsData.host_url.includes('localhost') && !settingsData.host_url.includes('0.0.0.0')) {
+          setServerHost(settingsData.host_url.replace(/\/$/, ''));
+        } else {
+          setServerHost(window.location.origin);
+        }
       }
     } catch (err) {
       console.error('Error loading IPTV data:', err);
@@ -122,6 +128,21 @@ export default function App() {
 
     return () => clearInterval(interval);
   }, [fetchData]);
+
+  // Route & Secret Path matching
+  const currentPath = window.location.pathname.toLowerCase();
+  const configuredAdminPath = (serverSettings?.admin_path || '/admin').toLowerCase();
+  
+  // Is this the designated secret admin URL?
+  const isSecretAdminRoute = currentPath === configuredAdminPath || 
+                              currentPath.startsWith(configuredAdminPath + '/') || 
+                              currentPath === '/admin' || 
+                              currentPath.startsWith('/admin/');
+  
+  // If user navigated specifically to secret admin URL and is not authenticated -> show Admin Login
+  // Otherwise, if not authenticated -> show Standalone Subscriber Portal on root & all normal visitor paths
+  const shouldShowAdminLogin = isSecretAdminRoute && !isAuthenticated;
+  const shouldShowSubscriberPortal = !isAuthenticated && !isSecretAdminRoute;
 
   // Channel Actions
   const handleSaveChannel = async (channelData: Partial<Channel>) => {
@@ -287,6 +308,11 @@ export default function App() {
 
   const safeNotifications = Array.isArray(notifications) ? notifications : [];
   const unreadNotificationsCount = safeNotifications.filter(n => !(n.is_read || n.read)).length;
+
+  // Render standalone subscriber portal if requested or on root when hidden
+  if (shouldShowSubscriberPortal) {
+    return <StandaloneSubscriberPortal />;
+  }
 
   if (!isAuthenticated) {
     return <LoginView onLogin={setIsAuthenticated} />;

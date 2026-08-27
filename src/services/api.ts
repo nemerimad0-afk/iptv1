@@ -408,7 +408,7 @@ export const api = {
     return res.json();
   },
 
-  // --- Subscriber Self-Service Login ---
+  // --- Subscriber Self-Service Login & Management ---
   async loginSubscriber(username: string, password: string): Promise<SubscriberSession> {
     const res = await fetch(`${API_BASE}/subscriber/login`, {
       method: 'POST',
@@ -418,6 +418,32 @@ export const api = {
     if (!res.ok) {
       const err = await res.json();
       throw new Error(err.error || 'بيانات الدخول غير صحيحة');
+    }
+    return res.json();
+  },
+
+  async changeSubscriberPassword(username: string, current_password: string, new_password: string): Promise<{ success: boolean; message: string }> {
+    const res = await fetch(`${API_BASE}/subscriber/change-password`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, current_password, new_password })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'فشل تغيير كلمة المرور');
+    }
+    return res.json();
+  },
+
+  async resetSubscriberConnections(username: string, password: string): Promise<{ success: boolean; closed_count: number }> {
+    const res = await fetch(`${API_BASE}/subscriber/reset-connections`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password })
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'فشل تحرير الاتصالات');
     }
     return res.json();
   }

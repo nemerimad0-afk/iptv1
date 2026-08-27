@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Settings, Server, ShieldCheck, Key, Globe, RefreshCw, Check, Copy, ExternalLink, Code2, AlertTriangle, Radio, Wifi, Database, Download, Upload, HardDrive } from 'lucide-react';
+import { Settings, Server, ShieldCheck, Key, Globe, RefreshCw, Check, Copy, ExternalLink, Code2, AlertTriangle, Radio, Wifi, Database, Download, Upload, HardDrive, Lock, EyeOff, ShieldAlert } from 'lucide-react';
 import { ServerSettings } from '../types';
 import { api } from '../services/api';
 
@@ -11,6 +11,8 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdateServerHost }) => {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [customHost, setCustomHost] = useState(serverHost);
+  const [adminPath, setAdminPath] = useState('/admin');
+  const [hideAdminOnRoot, setHideAdminOnRoot] = useState(false);
   const [serverName, setServerName] = useState('IPTV Stream Management Core');
   const [checkInterval, setCheckInterval] = useState('180');
   const [timezone, setTimezone] = useState('UTC+3 (Riyadh/Cairo)');
@@ -26,6 +28,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
       } else {
         setCustomHost(serverHost);
       }
+      if (settings.admin_path) setAdminPath(settings.admin_path);
+      if (settings.hide_admin_on_root !== undefined) setHideAdminOnRoot(settings.hide_admin_on_root);
       if (settings.server_name) setServerName(settings.server_name);
       if (settings.auto_monitor_interval_sec) setCheckInterval(String(settings.auto_monitor_interval_sec));
       if (settings.timezone) setTimezone(settings.timezone);
@@ -89,8 +93,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
     setIsLoading(true);
     try {
       const cleanHost = customHost.trim().replace(/\/$/, '');
+      let cleanAdminPath = adminPath.trim();
+      if (!cleanAdminPath.startsWith('/')) cleanAdminPath = '/' + cleanAdminPath;
+      if (cleanAdminPath === '/') cleanAdminPath = '/admin';
+
       await api.updateSettings({
         host_url: cleanHost,
+        admin_path: cleanAdminPath,
+        hide_admin_on_root: hideAdminOnRoot,
         server_name: serverName,
         auto_monitor_interval_sec: Number(checkInterval),
         timezone: timezone
@@ -143,9 +153,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
           </span>
         </div>
 
+        {/* Host Configuration Panel */}
         <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
           <label className="block text-xs font-bold text-slate-200">
-            عنوان الهوست الأساسي المستخدم في توليد روابط M3U وXtream Codes (Base URL):
+            عنوان الهوست الأساسي المستخدم في توليد روابط M3U وXtream Codes (Client Host URL):
           </label>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -160,7 +171,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
             <button
               type="button"
               onClick={() => setCustomHost(window.location.origin)}
-              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0"
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer"
               title="استخدام رابط المتصفح الحالي"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -170,8 +181,56 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ serverHost, onUpdate
 
           <div className="text-[11px] text-slate-400 space-y-1">
             <p className="flex items-center gap-1 text-slate-300">
-              💡 <strong>ملاحظة هامة:</strong> إذا كنت تستخدم دومين خاص أو سيرفر خارجي (VPS / Cloudflare / Ngrok / Nginx Reverse Proxy)، ضعه هنا ليتم إنشاء جميع روابط التشغيل لبرامج IPTV والتطبيقات الخارجية برابط هذا السيرفر دون قيود.
+              💡 <strong>فصل عنوان الهوست:</strong> هذا الرابط هو الذي يُعطى للزبائن في روابط M3U ومعلومات Xtream Codes. يظل ثابتاً ومستقلاً تماماً عن مسار لوحة التحكم.
             </p>
+          </div>
+        </div>
+
+        {/* Secret Admin Path Panel */}
+        <div className="p-4 rounded-xl bg-gradient-to-r from-amber-950/40 via-slate-950 to-indigo-950/40 border border-amber-500/30 space-y-3">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-amber-300 flex items-center gap-1.5">
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              المسار السري للوحة التحكم (Admin Secret Path):
+            </label>
+            <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full border border-amber-500/30 font-mono">
+              حماية وسرية
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <div className="relative">
+              <input
+                type="text"
+                value={adminPath}
+                onChange={(e) => setAdminPath(e.target.value)}
+                placeholder="/admin_secret أو /manager_7319 أو /cpanel"
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-900 border border-amber-500/50 text-white font-mono text-xs focus:outline-none focus:border-amber-400"
+                dir="ltr"
+                required
+              />
+            </div>
+            <p className="text-[11px] text-slate-300">
+              الرابط السري المباشر للدخول للوحة الإدارة: <span className="font-mono text-amber-300 font-bold" dir="ltr">{window.location.origin}{adminPath.startsWith('/') ? adminPath : '/' + adminPath}</span>
+            </p>
+          </div>
+
+          <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between">
+            <div>
+              <p className="text-xs font-bold text-white">إخفاء لوحة التحكم عن الرابط الرئيسي (Root URL Hiding)</p>
+              <p className="text-[11px] text-slate-400">
+                عند التفعيل، سيفتح الرابط الرئيسي <span className="font-mono text-cyan-300" dir="ltr">{window.location.origin}/</span> بوابة المشتركين ومشغل البث للمستخدمين بدلاً من شاشة دخول الإدارة، ولا يمكن فتح الإدارة إلا عبر المسار السري.
+              </p>
+            </div>
+            <label className="relative inline-flex items-center cursor-pointer shrink-0 mr-4">
+              <input
+                type="checkbox"
+                checked={hideAdminOnRoot}
+                onChange={(e) => setHideAdminOnRoot(e.target.checked)}
+                className="sr-only peer"
+              />
+              <div className="w-11 h-6 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
+            </label>
           </div>
         </div>
 

@@ -138,6 +138,8 @@ export interface ServerConfig {
   server_name: string;
   host_url: string;
   port: number;
+  admin_path?: string; // Secret custom path for admin panel (e.g. '/admin_secret' or '/manager_7319')
+  hide_admin_on_root?: boolean; // When true, the root URL '/' opens the Subscriber Web Player
   auto_monitor_enabled: boolean;
   auto_monitor_interval_sec: number;
   xtream_api_enabled: boolean;
